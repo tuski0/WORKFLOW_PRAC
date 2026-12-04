@@ -16,4 +16,4 @@ if __name__ == "__main__":
     host = os.getenv("MCP_HOST", "0.0.0.0")
 
     # SSE 모드로 구동
-    mcp.run(transport="sse", host = host, port = port [])
+    mcp.run(transport="sse", host = host, port = port)
