@@ -19,7 +19,7 @@ async def handle_slack_interaction(
     if not actions:
         return {"status" : "ignored"}
     
-    action_value = json.loads(action[0].get("value", "{}"))
+    action_value = json.loads(actions[0].get("value", "{}"))
     thread_id = action_value.get("thread_id")
     action_str = action_value.get("action", "APPROVE")
     user_name = data.get("user", {}).get("name", "관리자")
