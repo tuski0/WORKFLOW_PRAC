@@ -1,6 +1,6 @@
 # 원격 MCP 호출 Slack 알림 어댑터
 import json
-from planner.domain.service.notificatino_service import NotificationDomainService
+from planner.domain.service.notification_service import NotificationDomainService
 from shared.core.config import settings
 from shared.core.logger import get_logger
 from shared.infra.remote_mcp import RemoteMCPSessionFactory

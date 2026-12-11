@@ -134,3 +134,44 @@ class LangGraphPlannerEngine(PlannerWorkflowEngine):
             handler = ObservabilityManager.get_langfuse_handler()
             
             async with self.db_manager.pool.connction() as conn:
+                checkpointer = self._db_manager.get_checkpointer(conn)
+                app = self._base_graph.compile(checkpointer=checkpointer)
+                
+                config = {"configurable" : {"thread_id" : thread_id}}
+                history = [s async for s in app.aget_state_history(config)]
+                
+                if len(history) <= steps_back:
+                    raise BadRequestException(f"되돌릴 체크포인트가 부족합니다. (저장된 스냅샷 : {len(history)}개)")
+                
+                target_checkpoint = history[steps_back]
+                target_checkpoint_id = target_checkpoint.config["configurable"]["checkpoint_id"]
+                logger.info("[TimeTravel] 복원 목표 Checkpoint ID : %s", target_checkpoint_id)
+                
+                fork_config = {
+                    "configurable" : {
+                        "thread_id" : thread_id,
+                        "checkpoint_id" : target_checkpoint_id,
+                    },
+                    "callbacks" : [handler],
+                    "metadata" : {
+                        "langfuse_session_id" : thread_id,
+                        "langfuse_tags" : ["time_travel_rollback"],
+                    },
+                }
+                output = await app.ainvoke(
+                    {"messages" : [HumanMessage(content=override_instruction)],
+                        "requires_human_review" : False
+                    },
+                    config = fork_config
+                )
+                
+                # 텍스트 추출 헬퍼 함수 적용
+                plan_text = _extract_text_content(output["messages"][-1].content)
+                
+                return WorkflowExecutionResult(
+                    thread_id = thread_id,
+                    status=PlanStatus.CONFIRMED,
+                    plan_content=plan_text,
+                    is_interrupted=False,
+                    interrupt_payload={"restored_checkpoint_id" : target_checkpoint_id},
+                )
