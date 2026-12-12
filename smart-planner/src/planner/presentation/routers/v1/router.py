@@ -12,7 +12,7 @@ from shared.core.schemas import APIResponse
 
 router = APIRouter(prefix="/v1/planner", tags=["planner API"])
 
-@router.post("/plans", response_model=APIResponse[PlanWorkflowResponse], status_code = status.HTTP_2001_CREATED)
+@router.post("/plans", response_model=APIResponse[PlanWorkflowResponse], status_code = status.HTTP_201_CREATED)
 async def create_plan(
     req: CreatePlanRequest,
     service: PlannerApplicationService = Depends(provide_planner_service),
@@ -44,7 +44,7 @@ async def submit_approval(
         )
     )
     
-@router.post("/plnas/{thread_id}/rollback", response_model=APIResponse[dict])
+@router.post("/plans/{thread_id}/rollback", response_model=APIResponse[dict])
 async def rollback_plan(
     thread_id: str,
     req:RollbackRequest,

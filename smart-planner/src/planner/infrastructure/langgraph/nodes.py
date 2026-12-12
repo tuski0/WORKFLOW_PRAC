@@ -1,4 +1,6 @@
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+import json
+
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.types import interrupt
 from planner.domain.state import PlannerWorkflowState
 from planner.infrastructure.langgraph.tools import PLANNER_MCP_TOOLS
@@ -27,14 +29,27 @@ def planner_agent_node(state: PlannerWorkflowState) -> dict:
 
     ai_msg = llm.invoke([SystemMessage(content=sys_msg)] + state["messages"])
 
+    # 도구 결과를 상태에도 반영해야 저예산 우천 일정이 승인으로 분기된다.
+    weather_risk = state.get("weather_risk", False)
+    for message in reversed(state["messages"]):
+        if isinstance(message, ToolMessage) and message.name == "get_weather_mcp_tool":
+            try:
+                weather = json.loads(message.content)
+            except (TypeError, ValueError):
+                break
+            if isinstance(weather, dict) and "error" not in weather:
+                weather_risk = weather.get("is_rainy", False) is True
+            break
+
     needs_review = (
         not getattr(ai_msg, "tool_calls", None)
-        and (state.get("max_budget", 0) >= 200000 or state.get("weather_risk", False))
+        and (state.get("max_budget", 0) >= 200000 or weather_risk)
     )
 
     return {
         "messages": [ai_msg],
         "requires_human_review": needs_review,
+        "weather_risk": weather_risk,
         "iteration_count": state.get("iteration_count", 0) + 1,
     }
 
@@ -58,7 +73,7 @@ def human_approval_node(state: PlannerWorkflowState) -> dict:
     })
     action = decision_payload.get("action")
     comment = decision_payload.get("comment", "")
-    new_budget = decision_payload.get("overrid_budget")
+    new_budget = decision_payload.get("override_budget")
 
     if action == "APPROVE":
         return {
@@ -70,7 +85,7 @@ def human_approval_node(state: PlannerWorkflowState) -> dict:
         return {
             "human_approved" : False,
             "requires_human_review" : True,
-            "max_budget" : new_budget if new_budget else state["max_budget"],
+            "max_budget" : new_budget if new_budget is not None else state["max_budget"],
             "review_comments" : [comment],
             "messages": [HumanMessage(content=f"심사관 지시 사항 : {comment}")]
         }

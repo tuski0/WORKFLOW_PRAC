@@ -9,7 +9,7 @@ class APIResponse(BaseModel, Generic[T]):
     code: str | None = Field(None, description = "비즈니스 식별 코드 (성공 시 OK, 실패시 에러 코드)")
     message: str | None = Field(None, description="설명 메시지")
     errors: dict[str, list[str]] | list[str] | Any | None = Field(None, description="세부 오류 내용")
-    data: T | None = Field(None, descripton="응답 데이터")
+    data: T | None = Field(None, description="응답 데이터")
     responded_at : datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         description="응답 시각(UTC)"

@@ -1,7 +1,7 @@
 from typing import Protocol, runtime_checkable
 
 @runtime_checkable
-class NotifiationDomainService(Protocol):
+class NotificationDomainService(Protocol):
     """외부 알림(Slack 등 ) 발송 도메인 프로토콜"""
 
     async def send_approval_request(

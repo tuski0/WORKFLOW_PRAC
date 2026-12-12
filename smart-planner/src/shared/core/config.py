@@ -18,8 +18,9 @@ class Settings:
     )
 
     # 공용 FastMCP 언격 서버 엔드포인트
-    REMOTE_MCP_SSE_URL: str = os.getenv("LANGFUES_PUBLIC_KEY", "")
-    LANGFUSE_SECRET_KEY: str = os.getenv("LANGFUES_SECRET_KEY", "")
-    LANGFUSE_BASE_RUL: str = os.getenv("LANGFUSE_HOST", "https://jp.cloud.langfuse.com")
+    REMOTE_MCP_SSE_URL: str = os.getenv("REMOTE_MCP_SSE_URL", "http://localhost:8001/sse")
+    LANGFUSE_PUBLIC_KEY: str = os.getenv("LANGFUSE_PUBLIC_KEY", "")
+    LANGFUSE_SECRET_KEY: str = os.getenv("LANGFUSE_SECRET_KEY", "")
+    LANGFUSE_BASE_URL: str = os.getenv("LANGFUSE_BASE_URL") or os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com")
 
 settings = Settings()

@@ -12,9 +12,11 @@ logger = get_logger('main')
 async def lifespan(app: FastAPI):
     logger.info("애플리케이션 시작 : 전역 인프라 및 체크포인터 초기화")
     await init_infrastructure()
-    yield
-    logger.info("애플리케이션 종료 : 리소스 해제")
-    await shutdown_infrastructure()
+    try:
+        yield
+    finally:
+        logger.info("애플리케이션 종료 : 리소스 해제")
+        await shutdown_infrastructure()
     
 app = FastAPI(
     title="워크플로우 오케스트레이션 실습",

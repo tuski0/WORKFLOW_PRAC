@@ -10,7 +10,7 @@ logger = get_logger(__name__)
 def register_exception_handlers(app: FastAPI)-> None:
     @app.exception_handler(SharedException)
     async def shared_exception_handler(request: Request, exc: SharedException):
-        logger.warning("비즈니스 예외 [%s]: %s (path:%s)", exc.error_code, exc.message, request.rul.path)
+        logger.warning("비즈니스 예외 [%s]: %s (path:%s)", exc.error_code, exc.message, request.url.path)
         return JSONResponse(
             status_code = exc.status_code,
             content=APIResponse.fail(code=exc.error_code, message=exc.message, errors=exc.errors).model_dump(mode="json"),

@@ -3,7 +3,7 @@
 from typing import Any
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command
-from planner.domain.enums import PlanStatus
+from planner.domain.enums import ApprovalAction, PlanStatus
 from planner.domain.plan import ApprovalDecision
 from planner.domain.service.workflow_service import PlannerWorkflowEngine, WorkflowExecutionResult
 from planner.infrastructure.langgraph.workflow import build_workflow_graph
@@ -31,147 +31,157 @@ def _extract_text_content(content: Any) -> str:
 class LangGraphPlannerEngine(PlannerWorkflowEngine):
     def __init__(self, db_manager: DatabaseManager):
         self._db_manager = db_manager
-        self._base_graph = build_workflow_graph
-        
-        async def run_initial_plan(
-            self,
-            thread_id: str,
-            city: str,
-            max_budget: float,
-            prompt: str,
-        ) -> WorkflowExecutionResult:
-            handler = ObservabilityManager.get_langfuse_handler()
-            
-            async with self._db_manager.pool.connection() as conn:
-                checkpointer = self._db_manager.get_checkpointer(conn)
-                app = self._base_graph.compile(checkpointer=checkpointer)
-                
-                config = {"configurable": {"thread_id": thread_id},
-                        "callbacks": [handler],
-                        "metadata": {
-                        "langfuse_session_id" : thread_id,
-                        "langfuse_tags" : ["initial_plan", city, "gpt-6-luna"],
-                    },
-                }
-                initial_state = {
-                    "message":[HumanMessage(content=f"목적지 : {city}, 가용 예산:{max_budget:,.0f}원, 요구사항: {prompt}")],
-                    "city": city,
-                    "max_budget":max_budget,
-                    "weather_risk": False,
-                    "plan_b_triggered": False,
-                    "requires_human_review" : False,
-                    "human_approved": False,
-                    "review_comments":[],
-                    "iteration_count":0,
-                }
-                
-                output = await app.ainvoke(initial_state, config=config)
-                state_snapshot = await app.aget_state(config)
-                is_interrupted = bool(state_snapshot.next)
-                
-                interrupt_data = None
-                if is_interrupted and state_snapshot.tasks:
-                    interrupt_data = state_snapshot.tasks[0].interrupts[0].value if state_snapshot.tasks[0].interrupts else None
-                    
-                # 텍스트 추출 헬퍼 함수 적용
-                plan_text = _extract_text_content(output["messages"][-1].content)
-                
-                return WorkflowExecutionResult(
-                    thread_id=thread_id,
-                    status=PlanStatus.WAITING_APPROVAL if is_interrupted else PlanStatus.CONFIRMED,
-                    plan_content=plan_text,
-                    is_interrupted = is_interrupted,
-                    interrupt_payload=interrupt_data,
-                )
-                
-        async def resume_with_decision(
-            self,
-            thread_id : str,
-            decision: ApprovalDecision,
-        ) -> WorkflowExecutionResult:
-            handler = ObservabilityManager.get_langfuse_handler()
-            
-            async with self._db_manager.pool.connection() as conn:
-                checkpointer = self._db_manager.get_checkpointer(conn)
-                app = self._base_graph.compile(checkpointer=checkpointer)
-                
-                config = {
-                    "configurable": {"thread_id" : thread_id},
-                    "callbacks":[handler],
+        self._base_graph = build_workflow_graph()
+
+
+    async def run_initial_plan(
+        self,
+        thread_id: str,
+        city: str,
+        max_budget: float,
+        prompt: str,
+    ) -> WorkflowExecutionResult:
+        handler = ObservabilityManager.get_langfuse_handler()
+
+        async with self._db_manager.pool.connection() as conn:
+            checkpointer = self._db_manager.get_checkpointer(conn)
+            app = self._base_graph.compile(checkpointer=checkpointer)
+
+            config = {"configurable": {"thread_id": thread_id},
+                    "callbacks": [handler] if handler is not None else [],
                     "metadata": {
-                        "langfuse_session_id" : thread_id,
-                        "langfuse_tags": ["hitl_resume"]
-                    }
+                    "langfuse_session_id" : thread_id,
+                    "langfuse_tags" : ["initial_plan", city, "gpt-6-luna"],
+                },
+            }
+            initial_state = {
+                "messages": [HumanMessage(content=f"목적지 : {city}, 가용 예산:{max_budget:,.0f}원, 요구사항: {prompt}")],
+                "city": city,
+                "max_budget":max_budget,
+                "weather_risk": False,
+                "plan_b_triggered": False,
+                "requires_human_review" : False,
+                "human_approved": False,
+                "review_comments":[],
+                "iteration_count":0,
+            }
+
+            output = await app.ainvoke(initial_state, config=config)
+            state_snapshot = await app.aget_state(config)
+            is_interrupted = bool(state_snapshot.next)
+
+            interrupt_data = None
+            if is_interrupted and state_snapshot.tasks:
+                interrupt_data = state_snapshot.tasks[0].interrupts[0].value if state_snapshot.tasks[0].interrupts else None
+
+            # 텍스트 추출 헬퍼 함수 적용
+            plan_text = _extract_text_content(output["messages"][-1].content)
+
+            return WorkflowExecutionResult(
+                thread_id=thread_id,
+                status=PlanStatus.WAITING_APPROVAL if is_interrupted else PlanStatus.CONFIRMED,
+                plan_content=plan_text,
+                is_interrupted = is_interrupted,
+                interrupt_payload=interrupt_data,
+            )
+
+    async def resume_with_decision(
+        self,
+        thread_id : str,
+        decision: ApprovalDecision,
+    ) -> WorkflowExecutionResult:
+        handler = ObservabilityManager.get_langfuse_handler()
+
+        async with self._db_manager.pool.connection() as conn:
+            checkpointer = self._db_manager.get_checkpointer(conn)
+            app = self._base_graph.compile(checkpointer=checkpointer)
+
+            config = {
+                "configurable": {"thread_id" : thread_id},
+                "callbacks":[handler] if handler is not None else [],
+                "metadata": {
+                    "langfuse_session_id" : thread_id,
+                    "langfuse_tags": ["hitl_resume"]
                 }
-                state_snapshot = await app.aget_state(config)
-                if not state_snapshot.next:
-                    raise BadRequestException("현재 승인 대기 중인 세션이 아님")
-                
-                resume_cmd = Command(resume={
-                    "action" : decision.action.value,
-                    "comment":decision.comment,
-                    "override budget":decision.override_budget,
-                })
-                output = await app.ainvoke(resume_cmd, config=config)
-                after_snapshot = await app.aget_state(config)
-                is_interrupted = bool(after_snapshot.next)
-                
-                # 텍스트 추출 헬퍼 함수 적용
+            }
+            state_snapshot = await app.aget_state(config)
+            if not state_snapshot.next:
+                raise BadRequestException("현재 승인 대기 중인 세션이 아님")
+
+            resume_cmd = Command(resume={
+                "action" : decision.action.value,
+                "comment":decision.comment,
+                "override_budget":decision.override_budget,
+            })
+            output = await app.ainvoke(resume_cmd, config=config)
+            after_snapshot = await app.aget_state(config)
+            is_interrupted = bool(after_snapshot.next)
+
+            if decision.action == ApprovalAction.MODIFY:
                 plan_text = _extract_text_content(output["messages"][-1].content)
-                
-                return WorkflowExecutionResult(
-                    thread_id = thread_id,
-                    status=PlanStatus.WAITING_APPROVAL if is_interrupted else PlanStatus.CONFIRMED,
-                    plan_content=plan_text,
-                    is_interrupted = is_interrupted,
-                )
-        async def rollback_to_checkpoint(
-            self,
-            thread_id: str,
-            steps_back: int,
-            override_instruction: str,
-        ) -> WorkflowExecutionResult:
-            handler = ObservabilityManager.get_langfuse_handler()
-            
-            async with self.db_manager.pool.connction() as conn:
-                checkpointer = self._db_manager.get_checkpointer(conn)
-                app = self._base_graph.compile(checkpointer=checkpointer)
-                
-                config = {"configurable" : {"thread_id" : thread_id}}
-                history = [s async for s in app.aget_state_history(config)]
-                
-                if len(history) <= steps_back:
-                    raise BadRequestException(f"되돌릴 체크포인트가 부족합니다. (저장된 스냅샷 : {len(history)}개)")
-                
-                target_checkpoint = history[steps_back]
-                target_checkpoint_id = target_checkpoint.config["configurable"]["checkpoint_id"]
-                logger.info("[TimeTravel] 복원 목표 Checkpoint ID : %s", target_checkpoint_id)
-                
-                fork_config = {
-                    "configurable" : {
-                        "thread_id" : thread_id,
-                        "checkpoint_id" : target_checkpoint_id,
-                    },
-                    "callbacks" : [handler],
-                    "metadata" : {
-                        "langfuse_session_id" : thread_id,
-                        "langfuse_tags" : ["time_travel_rollback"],
-                    },
-                }
-                output = await app.ainvoke(
-                    {"messages" : [HumanMessage(content=override_instruction)],
-                        "requires_human_review" : False
-                    },
-                    config = fork_config
-                )
-                
-                # 텍스트 추출 헬퍼 함수 적용
-                plan_text = _extract_text_content(output["messages"][-1].content)
-                
-                return WorkflowExecutionResult(
-                    thread_id = thread_id,
-                    status=PlanStatus.CONFIRMED,
-                    plan_content=plan_text,
-                    is_interrupted=False,
-                    interrupt_payload={"restored_checkpoint_id" : target_checkpoint_id},
-                )
+            else:
+                # 승인·반려 메시지로 여행 일정 본문을 덮어쓰지 않는다.
+                plan_text = _extract_text_content(state_snapshot.values["messages"][-1].content)
+            status = (
+                PlanStatus.WAITING_APPROVAL if is_interrupted
+                else PlanStatus.REJECTED if decision.action == ApprovalAction.REJECT
+                else PlanStatus.DRAFT if decision.action == ApprovalAction.MODIFY and output.get("requires_human_review")
+                else PlanStatus.CONFIRMED
+            )
+            return WorkflowExecutionResult(
+                thread_id=thread_id,
+                status=status,
+                plan_content=plan_text,
+                is_interrupted = is_interrupted,
+            )
+    async def rollback_to_checkpoint(
+        self,
+        thread_id: str,
+        steps_back: int,
+        override_instruction: str,
+    ) -> WorkflowExecutionResult:
+        handler = ObservabilityManager.get_langfuse_handler()
+
+        async with self._db_manager.pool.connection() as conn:
+            checkpointer = self._db_manager.get_checkpointer(conn)
+            app = self._base_graph.compile(checkpointer=checkpointer)
+
+            config = {"configurable" : {"thread_id" : thread_id}}
+            history = [s async for s in app.aget_state_history(config)]
+
+            if len(history) <= steps_back:
+                raise BadRequestException(f"되돌릴 체크포인트가 부족합니다. (저장된 스냅샷 : {len(history)}개)")
+
+            target_checkpoint = history[steps_back]
+            target_checkpoint_id = target_checkpoint.config["configurable"]["checkpoint_id"]
+            logger.info("[TimeTravel] 복원 목표 Checkpoint ID : %s", target_checkpoint_id)
+
+            fork_config = {
+                "configurable" : {
+                    "thread_id" : thread_id,
+                    "checkpoint_id" : target_checkpoint_id,
+                },
+                "callbacks" : [handler] if handler is not None else [],
+                "metadata" : {
+                    "langfuse_session_id" : thread_id,
+                    "langfuse_tags" : ["time_travel_rollback"],
+                },
+            }
+            output = await app.ainvoke(
+                {"messages" : [HumanMessage(content=override_instruction)],
+                    "requires_human_review" : False
+                },
+                config = fork_config
+            )
+
+            # 텍스트 추출 헬퍼 함수 적용
+            plan_text = _extract_text_content(output["messages"][-1].content)
+
+            is_interrupted = bool(output.get("__interrupt__"))
+            return WorkflowExecutionResult(
+                thread_id=thread_id,
+                status=PlanStatus.WAITING_APPROVAL if is_interrupted else PlanStatus.CONFIRMED,
+                plan_content=plan_text,
+                is_interrupted=is_interrupted,
+                interrupt_payload={"restored_checkpoint_id": target_checkpoint_id},
+            )

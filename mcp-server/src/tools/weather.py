@@ -26,14 +26,15 @@ def register_weather_tools(mcp: FastMCP) -> None:
                 weather_res = await client.get(
                     "https://api.open-meteo.com/v1/forecast",
                     params={
-                        "latitue": loc["latitue"],
-                        "longitude": loc["logitude"],
+                        "latitude": loc["latitude"],
+                        "longitude": loc["longitude"],
                         "hourly" : "precipitation_probability",
                     },
                 )
                 weather_res.raise_for_status()
                 hourly = weather_res.json().get("hourly", {})
-                rain_prob = float(hourly.get("precipitation_probability", [0][0]))
+                probabilities = hourly.get("precipitation_probability") or []
+                rain_prob = float(next((value for value in probabilities if value is not None), 0.0))
 
                 condition = "RAIN" if rain_prob >= 60.0 else "CLEAR"
                 return {

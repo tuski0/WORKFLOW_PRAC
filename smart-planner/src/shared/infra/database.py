@@ -16,6 +16,7 @@ class DatabaseManager:
         logger.info("[DB] 전역 PostgreSQL 풀 초기화 시작")
         self.pool = AsyncConnectionPool(
             conninfo=self.db_url,
+            open=False,
             max_size=20,
             kwargs={"autocommit": True},
         )
@@ -36,4 +37,3 @@ class DatabaseManager:
         return AsyncPostgresSaver(conn)
 
 db_manager = DatabaseManager()
-

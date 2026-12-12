@@ -24,12 +24,5 @@ dependencies = [
     "uvicorn>=0.55.0",
 ]
 
-[project.scripts]
-smart-planner = "smart_planner:main"
-
-[build-system]
-requires = ["uv_build>=0.12.2,<0.13.0"]
-build-backend = "uv_build"
-
-[tool.ul]
+[tool.uv]
 package = false
